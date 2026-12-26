@@ -43,7 +43,8 @@ async function vendorOpenCv() {
 async function vendorOrt() {
   const from = new URL('node_modules/onnxruntime-web/', root);
   const { version } = JSON.parse(await readFile(new URL('package.json', from), 'utf8'));
-  // The directory name is in the URL the app loads and is cached as immutable.
+  // The directory name is in the URL the app loads, and the service worker keeps the
+  // files once fetched, so a new version needs a new directory name.
   if (version !== '1.20.0') throw new Error(`vendor: onnxruntime-web is ${version}, expected 1.20.0`);
   const dir = new URL(`public/vendor/onnxruntime-web-${version}/`, root);
   await mkdir(dir, { recursive: true });
