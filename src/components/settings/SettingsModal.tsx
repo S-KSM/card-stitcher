@@ -62,7 +62,7 @@ export function SettingsModal({ onClose }: Props) {
   return (
     <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
       <div
-        className="w-full max-w-md bg-surface-card rounded-card shadow-xl overflow-hidden"
+        className="w-full max-w-md max-h-full bg-surface-card rounded-card shadow-xl overflow-y-auto"
         role="dialog"
         aria-modal="true"
       >
