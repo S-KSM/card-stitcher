@@ -16,11 +16,11 @@ import type {
 } from './types';
 
 const MODEL_ID = 'silueta';
-// rembg releases host silueta.onnx as a public GitHub release asset (CORS-enabled).
-const MODEL_URL =
-  'https://github.com/danielgatis/rembg/releases/download/v0.0.0/silueta.onnx';
-const ORT_CDN_URL = 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.0/dist/ort.mjs';
-const MODEL_CACHE = 'cs-enhance-models-v1';
+// scripts/vendor.mjs writes these. The model is in pieces because Cloudflare
+// Pages refuses files over 25 MiB.
+const MODEL_SHA256 = '75da6c8d2f8096ec743d071951be73b4a8bc7b3e51d9a6625d63644f90ffeedb';
+const MODEL_PARTS = [0, 1].map((i) => `/models/silueta-75da6c8d.onnx.part${i}`);
+const ORT_PATH = '/vendor/onnxruntime-web-1.20.0/';
 const INPUT_SIZE = 320;
 const DEFAULT_MAX_EDGE = 2048;
 const WORK_MAX_EDGE = 2048;
@@ -63,9 +63,13 @@ const yieldToBrowser = () =>
 async function loadOrt(): Promise<OrtRuntime> {
   if (!ortPromise) {
     ortPromise = (async () => {
-      const mod = (await import(/* @vite-ignore */ ORT_CDN_URL)) as unknown as OrtRuntime;
-      mod.env.wasm.wasmPaths =
-        'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.0/dist/';
+      // A full URL, because the dev server rejects importing a public/ file by path.
+      const base = new URL(ORT_PATH, location.origin).href;
+      // ORT starts its worker from this same URL, and a worker takes its policy from
+      // its own cached response: the stamp is what delivers a changed _headers to it.
+      const url = `${base}ort.mjs?h=${__HEADERS_STAMP__}`;
+      const mod = (await import(/* @vite-ignore */ url)) as unknown as OrtRuntime;
+      mod.env.wasm.wasmPaths = base;
       mod.env.wasm.proxy = true;
       mod.env.wasm.numThreads = 1;
       mod.env.wasm.simd = true;
@@ -76,18 +80,24 @@ async function loadOrt(): Promise<OrtRuntime> {
 }
 
 async function fetchModelBuffer(): Promise<ArrayBuffer> {
-  if ('caches' in window) {
-    const cache = await caches.open(MODEL_CACHE);
-    const cached = await cache.match(MODEL_URL);
-    if (cached) return await cached.arrayBuffer();
-    const resp = await fetch(MODEL_URL);
-    if (!resp.ok || !resp.body) throw new Error(`Model fetch failed: ${resp.status}`);
-    const buf = await resp.arrayBuffer();
-    await cache.put(MODEL_URL, new Response(buf));
-    return buf;
+  const parts = await Promise.all(
+    MODEL_PARTS.map(async (url) => {
+      // Past the browser cache: a damaged copy there must not come back.
+      const resp = await fetch(url, { cache: 'reload' });
+      if (!resp.ok) throw new Error(`Model fetch failed: ${resp.status}`);
+      return resp.arrayBuffer();
+    }),
+  );
+  const buf = await new Blob(parts).arrayBuffer();
+  const digest = await crypto.subtle.digest('SHA-256', buf);
+  const hex = Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
+  if (hex !== MODEL_SHA256) {
+    // The service worker would otherwise answer with these same bytes for good.
+    const cache = await caches.open(__ENHANCE_CACHE__);
+    await Promise.all(MODEL_PARTS.map((url) => cache.delete(url)));
+    throw new Error('Model download is damaged. Reload and try again.');
   }
-  const resp = await fetch(MODEL_URL);
-  return resp.arrayBuffer();
+  return buf;
 }
 
 async function getSession(): Promise<OrtInferenceSession> {

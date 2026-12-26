@@ -1,9 +1,28 @@
 # Cloudflare Pages headers
 
+# The service worker saves index.html with its headers; vite.config.ts stamps
+# index.html with a hash of this file so returning visitors get changes to it.
+#
+# No 'unsafe-inline' for scripts, although that also blocks the inline bot-check
+# script Cloudflare adds to pages on a custom domain (it differs on every page, so
+# no hash can allow it). API keys sit in browser storage, so refusing injected
+# script is worth more here than that one bot signal.
+
 /*
   X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
   Referrer-Policy: strict-origin-when-cross-origin
   Permissions-Policy: camera=(), microphone=(), geolocation=()
+  Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; manifest-src 'self'; connect-src 'self' https://api.anthropic.com https://api.openai.com https://generativelanguage.googleapis.com; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+
+# OpenCV.js does not run without 'unsafe-eval'. Only its worker gets it.
+/assets/cv-worker-*
+  ! Content-Security-Policy
+  Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval' 'unsafe-eval'; connect-src 'self' data:
+
+# No long-lived rule for /vendor/ or /models/: a missing file there is answered with
+# index.html and status 200, which must not stick in the browser's cache. The
+# service worker keeps the good copies.
 
 /sw.js
   Cache-Control: public, max-age=0, must-revalidate

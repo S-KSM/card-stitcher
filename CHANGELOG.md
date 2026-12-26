@@ -3,6 +3,20 @@
 All notable changes to Card Stitcher are recorded here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning follows [SemVer](https://semver.org).
 
+## [Unreleased]
+
+### Security
+- OpenCV.js, onnxruntime-web and the enhancement model are served by the site itself instead of outside hosts. This also makes "Better quality" enhance work: the model could not be fetched from GitHub by a browser.
+- Added a Content-Security-Policy and `X-Frame-Options: DENY`.
+- Raised Vite to 6.4 (GHSA-p4f5-76q4-ffq7) and stopped exposing the dev server to the network.
+
+### Changed
+- An API key is now forgotten when the tab or app closes unless "Keep key on this device" is ticked. Keys saved earlier stay saved.
+- The app reloads once after an update, outside the editor.
+
+### Fixed
+- Deleting a card or a page left pictures in browser storage. Leftovers from before are cleared at start-up.
+
 ## [0.2.0] — 2026-04-22
 
 ### Added

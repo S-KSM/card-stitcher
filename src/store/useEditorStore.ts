@@ -1,8 +1,16 @@
 import { create } from 'zustand';
 import type { Card, CardMetadata, PageAsset } from '../types/card';
 import { DEFAULT_METADATA, MAX_PAGES } from '../types/card';
-import { putBlob, saveCard, loadCard, getBlob, delBlob } from '../lib/db';
-import { blobUrl, processImageFile, revokeBlobUrl, uid } from '../lib/imageUtils';
+import {
+  putBlob,
+  saveCard,
+  loadCard,
+  getBlob,
+  delUnsavedBlobs,
+  delBlob,
+  pageBlobKeys,
+} from '../lib/db';
+import { blobUrl, processImageFile, uid } from '../lib/imageUtils';
 import type { EnhanceResult } from '../lib/enhance/types';
 
 interface EditorState {
@@ -103,7 +111,14 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     return newIds;
   },
 
-  removePage: (id: string) =>
+  removePage: (id: string) => {
+    const { cardId, pages: current } = get();
+    const removed = current[id];
+    if (cardId && removed) {
+      delUnsavedBlobs(cardId, pageBlobKeys(removed)).catch((err) =>
+        console.error('Failed to delete removed photo', err),
+      );
+    }
     set((s) => {
       const { [id]: _removed, ...pages } = s.pages;
       const { [id]: _url, ...pageUrls } = s.pageUrls;
@@ -115,7 +130,8 @@ export const useEditorStore = create<EditorState>((set, get) => ({
         pageUrls,
         dirty: true,
       };
-    }),
+    });
+  },
 
   reorder: (newOrder: string[]) =>
     set({ pageOrder: newOrder, dirty: true }),
@@ -144,11 +160,17 @@ export const useEditorStore = create<EditorState>((set, get) => ({
 
   applyEnhance: async (pageId, result) => {
     if (!result.success) return;
-    const state = get();
-    const prev = state.pages[pageId];
-    if (!prev) return;
     const enhancedKey = result.page.enhancedBlobKey!;
     const enhancedBlob = await getBlob(enhancedKey);
+    // Read after the await, so the page cannot go away between this check and set().
+    const state = get();
+    const prev = state.pages[pageId];
+    if (!prev) {
+      // The page was removed, or another card opened, while it was being enhanced.
+      // Only the new picture is unused: the source may still be a saved card's photo.
+      await delBlob(enhancedKey);
+      return;
+    }
     const nextUrl = enhancedBlob ? blobUrl(enhancedKey, enhancedBlob) : state.pageUrls[pageId];
     const nextPage: PageAsset = {
       ...prev,
@@ -193,8 +215,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     const enhancedKey = page.enhancedBlobKey;
     const origKey = page.originalBlobKey;
     if (!enhancedKey || !origKey) return;
-    await delBlob(enhancedKey);
-    revokeBlobUrl(enhancedKey);
+    if (state.cardId) await delUnsavedBlobs(state.cardId, [enhancedKey]);
     const origBlob = await getBlob(origKey);
     const url = origBlob ? blobUrl(origKey, origBlob) : state.pageUrls[pageId];
     const { enhanceMeta: _m, enhancedBlobKey: _e, useEnhanced: _u, ...base } = page;

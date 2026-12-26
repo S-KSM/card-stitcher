@@ -4,6 +4,8 @@ dist
 *.log
 .vite
 *.tsbuildinfo
+public/vendor
+public/models
 .env
 .env.local
 .env.*.local

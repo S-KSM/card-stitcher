@@ -10,6 +10,8 @@ npm run build
 # → dist/
 ```
 
+The build first runs `scripts/vendor.mjs`, which downloads OpenCV.js (from docs.opencv.org) and the enhancement model (from GitHub), checks their SHA-256, and copies onnxruntime-web from `node_modules`. The build fails if a download is unavailable or has changed. The build command must be `npm run build`, not `vite build`, or these files are missing.
+
 `dist/` contains everything. No server runtime required.
 
 ## Cloudflare Pages — one-time setup
@@ -44,6 +46,8 @@ Cloudflare dashboard → your Pages project → **Custom domains** → add domai
 
 `public/_headers` and `public/_redirects` are copied to `dist/` on build and honored by Cloudflare Pages automatically:
 
+- A Content-Security-Policy and `X-Frame-Options: DENY`. Only the OpenCV worker may use `eval`. A new outside host the app needs must be added to `connect-src`.
+- On a custom domain with Cloudflare's bot protection, the policy blocks the inline JavaScript Detections script, on purpose (see `public/_headers`); the browser console reports it. Do not add a WAF rule that requires `cf.bot_management.js_detection.passed` for this site, or real visitors would fail it.
 - SPA fallback — all routes serve `index.html` (`/* /index.html 200`).
 - Long-lived immutable cache for `/assets/*`, images, SVGs.
 - `sw.js` always revalidates so service-worker updates propagate.
