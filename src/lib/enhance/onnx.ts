@@ -51,8 +51,18 @@ interface OrtRuntime {
   };
 }
 
+// Both keep a success only. A kept failure would answer every later try without
+// fetching again.
 let ortPromise: Promise<OrtRuntime> | null = null;
 let sessionPromise: Promise<OrtInferenceSession> | null = null;
+let ortFailures = 0;
+
+// ORT remembers a failed start for as long as its module lives, so the next try has
+// to import it from another address.
+function dropOrt(): void {
+  ortPromise = null;
+  ortFailures += 1;
+}
 
 const yieldToBrowser = () =>
   new Promise<void>((r) => {
@@ -67,7 +77,8 @@ async function loadOrt(): Promise<OrtRuntime> {
       const base = new URL(ORT_PATH, location.origin).href;
       // ORT starts its worker from this same URL, and a worker takes its policy from
       // its own cached response: the stamp is what delivers a changed _headers to it.
-      const url = `${base}ort.mjs?h=${__HEADERS_STAMP__}`;
+      const retry = ortFailures ? `&retry=${ortFailures}` : '';
+      const url = `${base}ort.mjs?h=${__HEADERS_STAMP__}${retry}`;
       const mod = (await import(/* @vite-ignore */ url)) as unknown as OrtRuntime;
       mod.env.wasm.wasmPaths = base;
       mod.env.wasm.proxy = true;
@@ -75,6 +86,7 @@ async function loadOrt(): Promise<OrtRuntime> {
       mod.env.wasm.simd = true;
       return mod;
     })();
+    ortPromise.catch(dropOrt);
   }
   return ortPromise;
 }
@@ -95,7 +107,7 @@ async function fetchModelBuffer(): Promise<ArrayBuffer> {
     // The service worker would otherwise answer with these same bytes for good.
     const cache = await caches.open(__ENHANCE_CACHE__);
     await Promise.all(MODEL_PARTS.map((url) => cache.delete(url)));
-    throw new Error('Model download is damaged. Reload and try again.');
+    throw new Error('Model download is damaged. Try again.');
   }
   return buf;
 }
@@ -108,8 +120,16 @@ async function getSession(): Promise<OrtInferenceSession> {
       const providers: string[] = [];
       if ('gpu' in navigator) providers.push('webgpu');
       providers.push('wasm');
-      return ort.InferenceSession.create(buffer, { executionProviders: providers });
+      try {
+        return await ort.InferenceSession.create(buffer, { executionProviders: providers });
+      } catch (e) {
+        dropOrt();
+        throw e;
+      }
     })();
+    sessionPromise.catch(() => {
+      sessionPromise = null;
+    });
   }
   return sessionPromise;
 }

@@ -23,6 +23,11 @@ interface Props {
 
 type Mode = 'auto' | 'manual';
 
+// onnxruntime-web can reject with a bare number, a WebAssembly exception's address.
+function errorText(e: unknown): string {
+  return e instanceof Error && e.message ? e.message : String(e);
+}
+
 export function EnhancePreviewModal({ pageId, onClose }: Props) {
   const page = useEditorStore((s) => s.pages[pageId]);
   const applyEnhance = useEditorStore((s) => s.applyEnhance);
@@ -95,7 +100,7 @@ export function EnhancePreviewModal({ pageId, onClose }: Props) {
           if (blob) setPreviewUrl(blobUrl(r.page.enhancedBlobKey, blob));
         }
       } catch (e) {
-        setError((e as Error).message);
+        setError(errorText(e));
       } finally {
         setRunning(false);
         clearStatus(pageId);
@@ -104,11 +109,12 @@ export function EnhancePreviewModal({ pageId, onClose }: Props) {
     [page, pageId, imageSize, setStatus, clearStatus],
   );
 
+  // After a failure only the user starts another run: an AI model may charge for each one.
   useEffect(() => {
-    if (mode === 'auto' && !result && !running && page && imageSize) {
+    if (mode === 'auto' && !result && !running && error === null && page && imageSize) {
       runAuto();
     }
-  }, [mode, result, running, page, imageSize, runAuto]);
+  }, [mode, result, running, error, page, imageSize, runAuto]);
 
   const runManual = async () => {
     if (!page || !manualQuad) return;
@@ -130,7 +136,7 @@ export function EnhancePreviewModal({ pageId, onClose }: Props) {
         if (blob) setPreviewUrl(blobUrl(r.page.enhancedBlobKey, blob));
       }
     } catch (e) {
-      setError((e as Error).message);
+      setError(errorText(e));
     } finally {
       setRunning(false);
       clearStatus(pageId);
@@ -193,8 +199,8 @@ export function EnhancePreviewModal({ pageId, onClose }: Props) {
               </span>
             </div>
           )}
-          {error && (
-            <p className="text-red-600 text-[13px]">Enhance failed: {error}</p>
+          {error !== null && (
+            <p className="text-red-600 text-[13px] break-words">Enhance failed: {error}</p>
           )}
 
           {mode === 'auto' && (
@@ -278,6 +284,7 @@ export function EnhancePreviewModal({ pageId, onClose }: Props) {
                 setMode('auto');
                 setResult(null);
                 setPreviewUrl(null);
+                setError(null);
               }}
             >
               <RotateCcw size={14} /> Back to auto
@@ -292,12 +299,18 @@ export function EnhancePreviewModal({ pageId, onClose }: Props) {
           <Button variant="secondary" onClick={discard}>
             Cancel
           </Button>
-          <Button
-            onClick={accept}
-            disabled={running || !result?.success}
-          >
-            <Check size={14} /> Accept
-          </Button>
+          {mode === 'auto' && error !== null ? (
+            <Button onClick={runAuto}>
+              <RotateCcw size={14} /> Try again
+            </Button>
+          ) : (
+            <Button
+              onClick={accept}
+              disabled={running || !result?.success}
+            >
+              <Check size={14} /> Accept
+            </Button>
+          )}
         </footer>
       </div>
     </div>

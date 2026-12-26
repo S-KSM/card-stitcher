@@ -127,7 +127,11 @@ async function ensureCV(): Promise<void> {
       cvRef = ns;
       console.log('[cv-worker] opencv ready, cvRef set');
     })();
-    cvInitPromise.catch((err) => console.error('[cv-worker] ensureCV rejected', err));
+    cvInitPromise.catch((err) => {
+      console.error('[cv-worker] ensureCV rejected', err);
+      // Kept, the failure would answer every later try without loading again.
+      cvInitPromise = null;
+    });
   }
   await cvInitPromise;
 }
