@@ -4,6 +4,7 @@ import { Button } from '../ui/Button';
 import {
   getApiKey,
   setApiKey,
+  isApiKeyKept,
   getModel,
   setModel,
   getProvider,
@@ -26,6 +27,7 @@ interface Props {
 export function SettingsModal({ onClose }: Props) {
   const [provider, setProviderState] = useState<ProviderId>(getProvider());
   const [key, setKey] = useState(getApiKey(provider));
+  const [keep, setKeep] = useState(isApiKeyKept(provider));
   const [model, setModelValue] = useState(getModel(provider));
   const [enhanceBackend, setEnhanceBackendState] = useState<EnhanceBackendId>(
     getEnhanceBackendId(),
@@ -34,12 +36,13 @@ export function SettingsModal({ onClose }: Props) {
 
   useEffect(() => {
     setKey(getApiKey(provider));
+    setKeep(isApiKeyKept(provider));
     setModelValue(getModel(provider));
   }, [provider]);
 
   const save = () => {
     setProvider(provider);
-    setApiKey(key, provider);
+    setApiKey(key, provider, keep);
     setModel(model, provider);
     setEnhanceBackendId(enhanceBackend);
     setSaved(true);
@@ -47,8 +50,9 @@ export function SettingsModal({ onClose }: Props) {
   };
 
   const clearKey = () => {
-    setApiKey('', provider);
+    setApiKey('', provider, false);
     setKey('');
+    setKeep(false);
     setSaved(true);
     setTimeout(() => setSaved(false), 800);
   };
@@ -125,6 +129,21 @@ export function SettingsModal({ onClose }: Props) {
               {provider === 'openai' && 'Create a secret key at platform.openai.com. Image enhance (gpt-image-1) requires a verified organization.'}
               {provider === 'gemini' && 'Create a free key in Google AI Studio. Image enhance uses gemini-2.5-flash-image (paid tier).'}
             </p>
+            <label className="flex items-start gap-2 text-[13px] cursor-pointer">
+              <input
+                type="checkbox"
+                checked={keep}
+                onChange={(e) => setKeep(e.target.checked)}
+                className="mt-0.5 accent-accent-primary"
+              />
+              <span>
+                Keep key on this device
+                <span className="block text-ink-muted text-[12px]">
+                  When off, the key is forgotten once you close this tab or app. Use a key with a low
+                  spending limit.
+                </span>
+              </span>
+            </label>
           </section>
 
           <section className="space-y-2">

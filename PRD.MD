@@ -152,7 +152,7 @@ All three share a single Zod schema and system prompt (`src/lib/providers/types.
 
 #### 4.5.2 Bring-Your-Own-Key (BYOK)
 
-- Users paste their own API key into Settings. Key is stored in `localStorage`, never transmitted to Card Stitcher's servers.
+- Users paste their own API key into Settings. Key is held for the browser session, or in `localStorage` if the user chooses to keep it on the device; it is never transmitted to Card Stitcher's servers.
 - Per-provider key + model stored independently (`cs:anthropic-key`, `cs:openai-key`, `cs:gemini-key`, `cs:<id>-model`, `cs:provider`).
 - Up to **4 pages** per card are sent as base64-inlined images to the provider.
 - System prompt is prompt-cached on Anthropic (5-minute TTL) to reduce cost on repeat runs.

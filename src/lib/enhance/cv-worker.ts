@@ -1,5 +1,5 @@
 /// <reference lib="webworker" />
-// Classic Web Worker — loads OpenCV.js via importScripts from CDN.
+// Classic Web Worker — loads OpenCV.js via importScripts from /vendor/.
 // The module-worker + dynamic import approach hung during opencv init.
 
 declare const self: DedicatedWorkerGlobalScope & { cv?: CVNamespace; Module?: unknown };
@@ -53,7 +53,9 @@ interface CVNamespace {
   getBuildInformation?: () => string;
 }
 
-console.log('[cv-worker] module loaded');
+// The stamp makes this file's name change whenever public/_headers does. A worker
+// takes its policy from its own cached response, so a new name is what delivers it.
+console.log('[cv-worker] module loaded, headers', __HEADERS_STAMP__);
 
 self.addEventListener('error', (e) => {
   console.error('[cv-worker] uncaught error', e.message, e.filename, e.lineno, e.error);
@@ -64,7 +66,7 @@ self.addEventListener('unhandledrejection', (e) => {
 
 // Official OpenCV.js build — classic (non-MODULARIZE) emscripten, auto-inits
 // and exposes `cv` as a factory-or-namespace on self.
-const OPENCV_URL = 'https://docs.opencv.org/4.10.0/opencv.js';
+const OPENCV_URL = '/vendor/opencv-4.10.0/opencv.js';
 
 // NOTE: cannot return the cv namespace from an async function — OpenCV.js
 // attaches a `then` method to the namespace (emscripten Module.ready pattern),
@@ -88,7 +90,7 @@ async function ensureCV(): Promise<void> {
         },
       };
 
-      console.log('[cv-worker] importScripts opencv from CDN');
+      console.log('[cv-worker] importScripts opencv');
       (self as unknown as { importScripts: (u: string) => void }).importScripts(OPENCV_URL);
       console.log(
         '[cv-worker] importScripts returned, self.cv typeof =',

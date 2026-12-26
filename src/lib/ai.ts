@@ -26,14 +26,24 @@ export function setProvider(id: ProviderId): void {
   localStorage.setItem(PROVIDER_STORAGE, id);
 }
 
+// A key is in sessionStorage unless the user asked to keep it on the device.
 export function getApiKey(provider: ProviderId = getProvider()): string {
-  return localStorage.getItem(keyStorage(provider)) ?? '';
+  return (
+    sessionStorage.getItem(keyStorage(provider)) ??
+    localStorage.getItem(keyStorage(provider)) ??
+    ''
+  );
 }
 
-export function setApiKey(key: string, provider: ProviderId = getProvider()): void {
+export function isApiKeyKept(provider: ProviderId = getProvider()): boolean {
+  return localStorage.getItem(keyStorage(provider)) !== null;
+}
+
+export function setApiKey(key: string, provider: ProviderId, keep: boolean): void {
   const trimmed = key.trim();
-  if (trimmed) localStorage.setItem(keyStorage(provider), trimmed);
-  else localStorage.removeItem(keyStorage(provider));
+  sessionStorage.removeItem(keyStorage(provider));
+  localStorage.removeItem(keyStorage(provider));
+  if (trimmed) (keep ? localStorage : sessionStorage).setItem(keyStorage(provider), trimmed);
 }
 
 export function getModel(provider: ProviderId = getProvider()): string {
