@@ -12,6 +12,8 @@ const headersStamp = createHash('sha256')
   .digest('hex')
   .slice(0, 16);
 
+const enhanceCache = 'cs-enhance-files-v1';
+
 const stampHeaders: Plugin = {
   name: 'cs-headers-stamp',
   transformIndexHtml: () => [
@@ -20,7 +22,10 @@ const stampHeaders: Plugin = {
 };
 
 export default defineConfig({
-  define: { __HEADERS_STAMP__: JSON.stringify(headersStamp) },
+  define: {
+    __HEADERS_STAMP__: JSON.stringify(headersStamp),
+    __ENHANCE_CACHE__: JSON.stringify(enhanceCache),
+  },
   plugins: [
     react(),
     stampHeaders,
@@ -68,8 +73,19 @@ export default defineConfig({
             urlPattern: /\/(vendor|models)\//,
             handler: 'CacheFirst',
             options: {
-              cacheName: 'cs-enhance-files-v1',
+              cacheName: enhanceCache,
               expiration: { maxEntries: 12 },
+              plugins: [
+                {
+                  // Pages answers a missing file with index.html and status 200.
+                  // Stored, it would break the enhancer for good.
+                  cacheWillUpdate: async ({ response }) =>
+                    response.status === 200 &&
+                    !response.headers.get('content-type')?.includes('text/html')
+                      ? response
+                      : null,
+                },
+              ],
             },
           },
         ],

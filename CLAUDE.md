@@ -21,7 +21,7 @@ Card Stitcher is a **100% client-side PWA**. There is no backend. All images, me
 ### Data model and persistence
 
 - Domain types live in `src/types/card.ts`: `Card` (id, pageOrder, pages, metadata, coverBlobKey) and `PageAsset` (with `originalBlobKey` / `enhancedBlobKey` / `useEnhanced` so the enhance flow is non-destructive). `MAX_PAGES = 8`.
-- `src/lib/db.ts` wraps `idb-keyval` with two key namespaces: `card:{id}` → JSON card records, `blob:{key}` → image Blobs. Deleting a card iterates `pageOrder` and removes each blob. `requestPersistence()` asks the browser to make storage durable (called from `EditorPage`).
+- `src/lib/db.ts` wraps `idb-keyval` with two key namespaces: `card:{id}` → JSON card records, `blob:{key}` → image Blobs. Deleting a card removes every picture any of its pages points at (shown, original and enhanced), saving deletes the pictures the card no longer points at, and at start-up pictures no saved card points at are swept, under a Web Lock so another open tab's unsaved photos survive. `requestPersistence()` asks the browser to make storage durable (called from `EditorPage`).
 - Blob URLs are created via `blobUrl(key, blob)` in `src/lib/imageUtils.ts` and cached by key so React re-renders don't leak URLs.
 
 ### State (zustand)
@@ -48,7 +48,7 @@ Lives in `src/lib/enhance/`. Two pluggable backends behind `EnhanceBackend`:
 - `classical.ts` — OpenCV.js. The main thread is kept free: all CV work happens in `cv-worker.ts` (classic Web Worker, **not** a module worker — module-worker + dynamic import hung OpenCV init; see comment at the top of `cv-worker.ts`). OpenCV is loaded via `importScripts` from the site's own `/vendor/` at runtime. `cv-client.ts` is the singleton main-thread RPC client.
 - `onnx.ts` — onnxruntime-web, ~45 MB model downloaded on first use and cached by the service worker. Still runs fully on device.
 
-Backend selection is persisted in `localStorage` under `cs:enhance-backend`. Use `enhancePage(source, opts, backendId?)` from `src/lib/enhance/index.ts`; backends are dynamically imported. `scripts/vendor.mjs` (run before `dev` and `build`) puts OpenCV.js, onnxruntime-web and the model under `public/vendor/` and `public/models/`; the model is split because Cloudflare Pages refuses files over 25 MiB. The URLs carry versions and are cached as immutable, so a new version needs a new path, in the script and in the code that loads it.
+Backend selection is persisted in `localStorage` under `cs:enhance-backend`. Use `enhancePage(source, opts, backendId?)` from `src/lib/enhance/index.ts`; backends are dynamically imported. `scripts/vendor.mjs` (run before `dev` and `build`) puts OpenCV.js, onnxruntime-web and the model under `public/vendor/` and `public/models/`; the model is split because Cloudflare Pages refuses files over 25 MiB. The URLs carry versions and the service worker keeps them once fetched, so a new version needs a new path, in the script and in the code that loads it.
 
 ### Exporters
 
@@ -56,9 +56,9 @@ Backend selection is persisted in `localStorage` under `cs:enhance-backend`. Use
 
 ### PWA / build config
 
-- `vite.config.ts` configures `vite-plugin-pwa` with `registerType: 'autoUpdate'`, workbox `skipWaiting` + `clientsClaim`, and explicit `globIgnores` for `**/*.onnx` and `**/assets/opencv-*.js` (too large to precache — they use runtime caching instead). `maximumFileSizeToCacheInBytes` is 12 MB.
+- `vite.config.ts` configures `vite-plugin-pwa` with `registerType: 'autoUpdate'`, workbox `skipWaiting` + `clientsClaim`, and `globIgnores` for `vendor/**` and `models/**` (large and unused by most visits, so they are cached on first use in `cs-enhance-files-v1`, which refuses HTML answers).
 - `worker: { format: 'iife' }` is required for the OpenCV classic worker.
-- `public/_headers` carries the Content-Security-Policy: the app loads code only from its own origin and `connect-src` lists the three AI providers, so a new outside host must be added there. `vite.config.ts` stamps a hash of that file into `index.html` and the cv worker, because the service worker otherwise keeps serving the old headers. The Vite dev server does not apply these headers; check them with `npx wrangler pages dev dist`. `public/_headers` also sets long-lived immutable cache for `/assets/*` and forces `sw.js` to revalidate. Don't add cache-busting to `sw.js`.
+- `public/_headers` carries the Content-Security-Policy: the app loads code only from its own origin and `connect-src` lists the three AI providers, so a new outside host must be added there. `vite.config.ts` stamps a hash of that file into `index.html`, the cv worker and the onnxruntime-web import (which its worker inherits), because the service worker otherwise keeps serving the old headers. The Vite dev server does not apply these headers; check them with `npx wrangler pages dev dist`. `public/_headers` also sets long-lived immutable cache for `/assets/*` and forces `sw.js` to revalidate. Don't add cache-busting to `sw.js`.
 
 ## Conventions worth knowing
 

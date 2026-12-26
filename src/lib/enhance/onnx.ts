@@ -65,7 +65,10 @@ async function loadOrt(): Promise<OrtRuntime> {
     ortPromise = (async () => {
       // A full URL, because the dev server rejects importing a public/ file by path.
       const base = new URL(ORT_PATH, location.origin).href;
-      const mod = (await import(/* @vite-ignore */ `${base}ort.mjs`)) as unknown as OrtRuntime;
+      // ORT starts its worker from this same URL, and a worker takes its policy from
+      // its own cached response: the stamp is what delivers a changed _headers to it.
+      const url = `${base}ort.mjs?h=${__HEADERS_STAMP__}`;
+      const mod = (await import(/* @vite-ignore */ url)) as unknown as OrtRuntime;
       mod.env.wasm.wasmPaths = base;
       mod.env.wasm.proxy = true;
       mod.env.wasm.numThreads = 1;
@@ -79,7 +82,8 @@ async function loadOrt(): Promise<OrtRuntime> {
 async function fetchModelBuffer(): Promise<ArrayBuffer> {
   const parts = await Promise.all(
     MODEL_PARTS.map(async (url) => {
-      const resp = await fetch(url);
+      // Past the browser cache: a damaged copy there must not come back.
+      const resp = await fetch(url, { cache: 'reload' });
       if (!resp.ok) throw new Error(`Model fetch failed: ${resp.status}`);
       return resp.arrayBuffer();
     }),
@@ -87,7 +91,12 @@ async function fetchModelBuffer(): Promise<ArrayBuffer> {
   const buf = await new Blob(parts).arrayBuffer();
   const digest = await crypto.subtle.digest('SHA-256', buf);
   const hex = Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
-  if (hex !== MODEL_SHA256) throw new Error('Model download is damaged. Reload and try again.');
+  if (hex !== MODEL_SHA256) {
+    // The service worker would otherwise answer with these same bytes for good.
+    const cache = await caches.open(__ENHANCE_CACHE__);
+    await Promise.all(MODEL_PARTS.map((url) => cache.delete(url)));
+    throw new Error('Model download is damaged. Reload and try again.');
+  }
   return buf;
 }
 

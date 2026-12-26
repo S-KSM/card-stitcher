@@ -7,6 +7,7 @@ import {
   loadCard,
   getBlob,
   delUnsavedBlobs,
+  delBlob,
   pageBlobKeys,
 } from '../lib/db';
 import { blobUrl, processImageFile, uid } from '../lib/imageUtils';
@@ -159,15 +160,17 @@ export const useEditorStore = create<EditorState>((set, get) => ({
 
   applyEnhance: async (pageId, result) => {
     if (!result.success) return;
+    const enhancedKey = result.page.enhancedBlobKey!;
+    const enhancedBlob = await getBlob(enhancedKey);
+    // Read after the await, so the page cannot go away between this check and set().
     const state = get();
     const prev = state.pages[pageId];
     if (!prev) {
-      // The page was removed while it was being enhanced.
-      if (state.cardId) await delUnsavedBlobs(state.cardId, pageBlobKeys(result.page));
+      // The page was removed, or another card opened, while it was being enhanced.
+      // Only the new picture is unused: the source may still be a saved card's photo.
+      await delBlob(enhancedKey);
       return;
     }
-    const enhancedKey = result.page.enhancedBlobKey!;
-    const enhancedBlob = await getBlob(enhancedKey);
     const nextUrl = enhancedBlob ? blobUrl(enhancedKey, enhancedBlob) : state.pageUrls[pageId];
     const nextPage: PageAsset = {
       ...prev,
