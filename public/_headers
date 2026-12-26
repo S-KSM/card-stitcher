@@ -2,6 +2,11 @@
 
 # The service worker saves index.html with its headers; vite.config.ts stamps
 # index.html with a hash of this file so returning visitors get changes to it.
+#
+# No 'unsafe-inline' for scripts, although that also blocks the inline bot-check
+# script Cloudflare adds to pages on a custom domain (it differs on every page, so
+# no hash can allow it). API keys sit in browser storage, so refusing injected
+# script is worth more here than that one bot signal.
 
 /*
   X-Content-Type-Options: nosniff
