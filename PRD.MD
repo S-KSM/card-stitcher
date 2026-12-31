@@ -180,7 +180,7 @@ See **Appendix B** for the full architecture research and tradeoff analysis. Sum
 | Phase | Backend | Fit |
 |---|---|---|
 | 2 (default) | **Client-side OpenCV.js** — classical CV quad detection + `warpPerspective` | Ships inside the PWA. Zero cost, offline, private. |
-| 2 (opt-in) | **Client-side ONNX ML** — BRIA RMBG-1.4 / silueta via `onnxruntime-web` | Better background removal on messy photos. 40–180 MB model on first use. Still 100% private. |
+| 2 (opt-in) | **Client-side ONNX ML** — BRIA RMBG-1.4 / silueta via `onnxruntime-web` | Finds the card on messy photos where edge detection fails. 40–180 MB model on first use. Still 100% private. |
 | 3 (Pro) | **LLM image-edit via existing BYOK router** — Gemini 2.5 Flash Image, `gpt-image-1` | Highest out-of-the-box quality on cluttered scenes. User's API key pays. |
 | (not planned) | **Server-side Python (DocTr, SAM 2, RMBG 2.0)** | Breaks privacy-first. Only reconsider if LLM path proves inadequate and Pro tier demands it. |
 
@@ -576,9 +576,9 @@ Card Stitcher's real users (Memory Keepers photographing 20-year-old sympathy ca
 
 ### B.3 Architecture B — Client-side ONNX ML
 
-**Dewarp:** still OpenCV.js for quad detection (dedicated neural dewarpers like DocTr-Plus / GeoTr are too heavy for browser today at ~100 M params).
+**Dewarp:** the model's mask of the whole photo gives the card's four corners, and OpenCV.js warps to them (dedicated neural dewarpers like DocTr-Plus / GeoTr are too heavy for browser today at ~100 M params). When the mask shows no single four-sided object, classical quad detection is used instead.
 
-**Background removal:** one of the following runs via `onnxruntime-web` with WebGPU or WebGL backend:
+**Background removal:** crop to those corners, as in Architecture A. The mask is never applied to the card itself: run on a page that is already cropped, the model takes plain paper for background and erases the handwriting. The mask comes from one of the following via `onnxruntime-web` with WebGPU or WebGL backend:
 
 | Model | Approx. size | Strengths | Weaknesses |
 |---|---|---|---|
@@ -592,16 +592,17 @@ Card Stitcher's real users (Memory Keepers photographing 20-year-old sympathy ca
 
 **Pros**
 - Still 100 % private — inference happens on-device.
-- Dramatically better on messy photos (hand in frame, cluttered background).
+- Dramatically better at finding the card on messy photos (cluttered or patterned background).
 - Model loads once, caches indefinitely.
 - WebGPU acceleration on 2023+ devices — inference in < 1 s.
-- Pairs cleanly with OpenCV.js quad detection (classical for geometry, ML for masking).
+- Pairs cleanly with OpenCV.js (ML finds the card, classical straightens it).
 
 **Cons**
 - 45–180 MB first-use download depending on model. Users on metered connections notice.
 - First inference slow on low-end devices (3–5 s on a 2018 phone).
 - Memory spikes during inference — can crash tabs on 4 GB-RAM devices.
-- No help with dewarping — if OpenCV can't find the quad, ML doesn't save the dewarp.
+- A hand or pen lying over the card stays in the picture.
+- No help when several cards are in one photo, or when the card fills the photo and the model outlines its drawing instead; those fall back to classical detection, then manual corners.
 - License check required for commercial-tier use (RMBG 1.4 is CC BY-NC; shipping Pro requires RMBG 2.0 license or a permissively-licensed alternative like BiRefNet).
 
 **Fit:** opt-in "Better quality" toggle in Phase 2. Default stays Architecture A for the initial install experience.
@@ -702,7 +703,7 @@ interface EnhanceBackend {
 | Per-image latency | < 1 s | 1–3 s | 2–5 s | 3–8 s |
 | New infra required | None | None | Workers + GPU host | None (reuse BYOK) |
 | Handles folded cards | ❌ | Partial | ✅ | ✅ |
-| Handles hand-in-frame | ❌ | ✅ | ✅ | ✅ |
+| Handles hand-in-frame | ❌ | Partial | ✅ | ✅ |
 
 ### B.8 Decision
 

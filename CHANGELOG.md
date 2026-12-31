@@ -15,6 +15,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); version
 - The app reloads once after an update, outside the editor.
 
 ### Fixed
+- "Better quality" enhance faded or erased handwriting and plain paper. It now uses its model to find the card in the photo, including on backgrounds where "Fast" finds no corners, and leaves everything on the card as photographed.
 - Deleting a card or a page left pictures in browser storage. Leftovers from before are cleared at start-up.
 - The enhance window restarted a failed enhance forever and never showed the error. It now stops, shows the error and offers "Try again".
 - After a failed download, both on-device enhancers kept failing until the page was reloaded. The next try now downloads again.

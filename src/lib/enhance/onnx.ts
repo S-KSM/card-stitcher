@@ -1,19 +1,16 @@
-// ONNX (silueta) background-removal enhance. OpenCV ops run in cv-worker;
-// ORT inference runs via env.wasm.proxy (its own worker). The main thread
-// only does light canvas work and chunked mask compositing.
+// ONNX (silueta) enhance: the model finds the card in the photo, then the classical
+// backend straightens and crops it. ORT inference runs via env.wasm.proxy (its own
+// worker), so the main thread only does light canvas work and the corner fit.
+//
+// The mask only ever places corners. The model separates an object from what is around
+// it; asked about a page that is already cropped, it takes the paper for background,
+// and fading what it rejects erases the handwriting.
 import type { PageAsset } from '../../types/card';
-import { getBlob, putBlob } from '../db';
-import { uid } from '../imageUtils';
+import { getBlob } from '../db';
 import { classicalBackend } from './classical';
-import { workerWarp } from './cv-client';
-import { scaleQuad } from './geometry';
-import type {
-  EnhanceBackend,
-  EnhanceMeta,
-  EnhanceOptions,
-  EnhanceResult,
-  Quad,
-} from './types';
+import { quadArea } from './geometry';
+import { quadFromMask } from './mask-quad';
+import type { EnhanceBackend, EnhanceMeta, EnhanceOptions, EnhanceResult } from './types';
 
 const MODEL_ID = 'silueta';
 // scripts/vendor.mjs writes these. The model is in pieces because Cloudflare
@@ -22,8 +19,6 @@ const MODEL_SHA256 = '75da6c8d2f8096ec743d071951be73b4a8bc7b3e51d9a6625d63644f90
 const MODEL_PARTS = [0, 1].map((i) => `/models/silueta-75da6c8d.onnx.part${i}`);
 const ORT_PATH = '/vendor/onnxruntime-web-1.20.0/';
 const INPUT_SIZE = 320;
-const DEFAULT_MAX_EDGE = 2048;
-const WORK_MAX_EDGE = 2048;
 
 interface OrtTensor {
   data: Float32Array;
@@ -63,12 +58,6 @@ function dropOrt(): void {
   ortPromise = null;
   ortFailures += 1;
 }
-
-const yieldToBrowser = () =>
-  new Promise<void>((r) => {
-    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => r());
-    else setTimeout(r, 0);
-  });
 
 async function loadOrt(): Promise<OrtRuntime> {
   if (!ortPromise) {
@@ -134,30 +123,6 @@ async function getSession(): Promise<OrtInferenceSession> {
   return sessionPromise;
 }
 
-async function loadBitmap(
-  source: PageAsset,
-  maxEdge?: number,
-): Promise<{ bitmap: ImageBitmap; scale: number }> {
-  const blob = await getBlob(source.blobKey);
-  if (!blob) throw new Error('Source blob missing');
-  const probe = await createImageBitmap(blob, { imageOrientation: 'from-image' });
-  const longEdge = Math.max(probe.width, probe.height);
-  if (maxEdge && longEdge > maxEdge) {
-    const scale = maxEdge / longEdge;
-    const w = Math.round(probe.width * scale);
-    const h = Math.round(probe.height * scale);
-    probe.close?.();
-    const bitmap = await createImageBitmap(blob, {
-      imageOrientation: 'from-image',
-      resizeWidth: w,
-      resizeHeight: h,
-      resizeQuality: 'high',
-    });
-    return { bitmap, scale };
-  }
-  return { bitmap: probe, scale: 1 };
-}
-
 function preprocessForSilueta(rgba: ImageData): Float32Array {
   const size = INPUT_SIZE;
   const out = new Float32Array(3 * size * size);
@@ -178,196 +143,55 @@ function preprocessForSilueta(rgba: ImageData): Float32Array {
   return out;
 }
 
-async function runPipeline(source: PageAsset, opts: EnhanceOptions): Promise<EnhanceResult> {
-  const t0 = performance.now();
-  const outputFormat = opts.outputFormat ?? 'png';
-  const maxEdge = opts.maxEdge ?? DEFAULT_MAX_EDGE;
+async function detectQuad(source: PageAsset) {
+  const blob = await getBlob(source.blobKey);
+  if (!blob) throw new Error('Source blob missing');
+  const bitmap = await createImageBitmap(blob, { imageOrientation: 'from-image' });
+  const frameSize = { width: bitmap.width, height: bitmap.height };
+  const canvas = document.createElement('canvas');
+  canvas.width = INPUT_SIZE;
+  canvas.height = INPUT_SIZE;
+  const ctx = canvas.getContext('2d')!;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(bitmap, 0, 0, INPUT_SIZE, INPUT_SIZE);
+  bitmap.close?.();
+  const small = ctx.getImageData(0, 0, INPUT_SIZE, INPUT_SIZE);
 
-  const { bitmap, scale: sourceScale } = await loadBitmap(source, WORK_MAX_EDGE);
-
-  let quadWork: Quad | null = null;
-  let quadSource: Quad | null = null;
-  let coveragePct = 0;
-  let quadAuto = false;
-
-  if (opts.quadOverride) {
-    quadSource = opts.quadOverride;
-    quadWork = sourceScale === 1
-      ? opts.quadOverride
-      : scaleQuad(opts.quadOverride, sourceScale, sourceScale);
-    coveragePct = 1;
-  } else {
-    const detection = await classicalBackend.detectQuad(source);
-    quadSource = detection.quad;
-    coveragePct = detection.coveragePct;
-    quadAuto = true;
-    if (detection.quad) {
-      quadWork = sourceScale === 1
-        ? detection.quad
-        : scaleQuad(detection.quad, sourceScale, sourceScale);
-    }
-  }
-
-  if (!quadWork || !quadSource) {
-    bitmap.close?.();
-    const meta: EnhanceMeta = {
-      backend: 'onnx',
-      quad: [
-        { x: 0, y: 0 },
-        { x: bitmap.width / sourceScale, y: 0 },
-        { x: bitmap.width / sourceScale, y: bitmap.height / sourceScale },
-        { x: 0, y: bitmap.height / sourceScale },
-      ],
-      quadAuto: true,
-      coveragePct,
-      modelId: MODEL_ID,
-      tookMs: performance.now() - t0,
-      createdAt: Date.now(),
-    };
-    return {
-      page: source,
-      meta,
-      success: false,
-      fallbackReason: coveragePct > 0 ? 'low-coverage' : 'no-quad',
-    };
-  }
-
-  // Warp via worker (OpenCV off main thread)
-  const warped = await workerWarp(bitmap, quadWork, outputFormat, maxEdge);
-  await yieldToBrowser();
-
-  // Resize warped to INPUT_SIZE for silueta (main thread, cheap at 320x320)
-  const smallCanvas = document.createElement('canvas');
-  smallCanvas.width = INPUT_SIZE;
-  smallCanvas.height = INPUT_SIZE;
-  const smallCtx = smallCanvas.getContext('2d')!;
-  smallCtx.drawImage(warped.bitmap, 0, 0, INPUT_SIZE, INPUT_SIZE);
-  const smallImg = smallCtx.getImageData(0, 0, INPUT_SIZE, INPUT_SIZE);
-
+  const session = await getSession();
   const ort = await loadOrt();
-  const tensor = new ort.Tensor('float32', preprocessForSilueta(smallImg), [
+  const tensor = new ort.Tensor('float32', preprocessForSilueta(small), [
     1,
     3,
     INPUT_SIZE,
     INPUT_SIZE,
   ]);
-  const session = await getSession();
-  await yieldToBrowser();
   const output = await session.run({ [session.inputNames[0]]: tensor });
-  const maskData = output[session.outputNames[0]].data;
-  await yieldToBrowser();
+  const mask = output[session.outputNames[0]].data;
+  const quad = quadFromMask(mask, small.data, INPUT_SIZE, frameSize);
+  // On a card that fills the photo the model outlines the drawing instead, and there
+  // the card's own edges are what classical detection is good at.
+  if (!quad) return classicalBackend.detectQuad(source);
+  return { quad, coveragePct: quadArea(quad) / (frameSize.width * frameSize.height), frameSize };
+}
 
-  // Build 320x320 mask canvas
-  const maskCanvas = document.createElement('canvas');
-  maskCanvas.width = INPUT_SIZE;
-  maskCanvas.height = INPUT_SIZE;
-  const maskCtx = maskCanvas.getContext('2d')!;
-  const maskImg = maskCtx.createImageData(INPUT_SIZE, INPUT_SIZE);
-  let minV = Infinity;
-  let maxV = -Infinity;
-  for (let i = 0; i < maskData.length; i += 1) {
-    if (maskData[i] < minV) minV = maskData[i];
-    if (maskData[i] > maxV) maxV = maskData[i];
-  }
-  const range = maxV - minV || 1;
-  for (let i = 0; i < maskData.length; i += 1) {
-    const v = Math.round(((maskData[i] - minV) / range) * 255);
-    const j = i * 4;
-    maskImg.data[j] = v;
-    maskImg.data[j + 1] = v;
-    maskImg.data[j + 2] = v;
-    maskImg.data[j + 3] = 255;
-  }
-  maskCtx.putImageData(maskImg, 0, 0);
-
-  // Upscale mask to warped size + composite onto warped bitmap
-  const W = warped.width;
-  const H = warped.height;
-  const fullMask = document.createElement('canvas');
-  fullMask.width = W;
-  fullMask.height = H;
-  fullMask.getContext('2d')!.drawImage(maskCanvas, 0, 0, W, H);
-  const fullMaskData = fullMask.getContext('2d')!.getImageData(0, 0, W, H);
-  await yieldToBrowser();
-
-  const warpedCanvas = document.createElement('canvas');
-  warpedCanvas.width = W;
-  warpedCanvas.height = H;
-  warpedCanvas.getContext('2d')!.drawImage(warped.bitmap, 0, 0);
-  warped.bitmap.close?.();
-  const warpedImg = warpedCanvas.getContext('2d')!.getImageData(0, 0, W, H);
-  await yieldToBrowser();
-
-  const out = document.createElement('canvas');
-  out.width = W;
-  out.height = H;
-  const outCtx = out.getContext('2d')!;
-  if (outputFormat === 'jpeg') {
-    outCtx.fillStyle = '#FFFFFF';
-    outCtx.fillRect(0, 0, W, H);
-  }
-  const outImg = outCtx.getImageData(0, 0, W, H);
-  const totalPixels = W * H;
-  const CHUNK = W * 64; // ~64 rows per yield
-  for (let start = 0; start < totalPixels; start += CHUNK) {
-    const end = Math.min(start + CHUNK, totalPixels);
-    for (let i = start; i < end; i += 1) {
-      const j = i * 4;
-      const a = fullMaskData.data[j];
-      if (outputFormat === 'png') {
-        outImg.data[j] = warpedImg.data[j];
-        outImg.data[j + 1] = warpedImg.data[j + 1];
-        outImg.data[j + 2] = warpedImg.data[j + 2];
-        outImg.data[j + 3] = a;
-      } else {
-        const alpha = a / 255;
-        outImg.data[j] = Math.round(warpedImg.data[j] * alpha + 255 * (1 - alpha));
-        outImg.data[j + 1] = Math.round(warpedImg.data[j + 1] * alpha + 255 * (1 - alpha));
-        outImg.data[j + 2] = Math.round(warpedImg.data[j + 2] * alpha + 255 * (1 - alpha));
-        outImg.data[j + 3] = 255;
-      }
-    }
-    if (end < totalPixels) await yieldToBrowser();
-  }
-  outCtx.putImageData(outImg, 0, 0);
-
-  const mime = outputFormat === 'png' ? 'image/png' : 'image/jpeg';
-  const quality = outputFormat === 'png' ? undefined : 0.92;
-  const blob: Blob = await new Promise((resolve, reject) => {
-    out.toBlob((b) => (b ? resolve(b) : reject(new Error('toBlob failed'))), mime, quality);
-  });
-  const blobKey = uid();
-  await putBlob(blobKey, blob);
-  bitmap.close?.();
-
+async function runPipeline(source: PageAsset, opts: EnhanceOptions): Promise<EnhanceResult> {
+  const t0 = performance.now();
+  const quadOverride = opts.quadOverride ?? (await detectQuad(source)).quad ?? undefined;
+  const result = await classicalBackend.enhance(source, { ...opts, quadOverride });
   const meta: EnhanceMeta = {
+    ...result.meta,
     backend: 'onnx',
-    quad: quadSource,
-    quadAuto,
-    coveragePct,
-    modelId: MODEL_ID,
+    quadAuto: !opts.quadOverride,
+    modelId: opts.quadOverride ? undefined : MODEL_ID,
     tookMs: performance.now() - t0,
-    createdAt: Date.now(),
   };
-
-  const page: PageAsset = {
-    ...source,
-    blobKey,
-    width: W,
-    height: H,
-    mime,
-    originalBlobKey: source.originalBlobKey ?? source.blobKey,
-    enhancedBlobKey: blobKey,
-    useEnhanced: true,
-    enhanceMeta: meta,
-  };
-
-  return { page, meta, success: true };
+  const page = result.success ? { ...result.page, enhanceMeta: meta } : result.page;
+  return { ...result, page, meta };
 }
 
 export const onnxBackend: EnhanceBackend = {
   id: 'onnx',
   label: 'Better quality (on-device ML)',
   enhance: runPipeline,
-  detectQuad: classicalBackend.detectQuad,
+  detectQuad,
 };
