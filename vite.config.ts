@@ -64,6 +64,11 @@ export default defineConfig({
         // The enhancers' files are large and most visits never use them, so they
         // are cached on first use instead of precached.
         globIgnores: ['vendor/**', 'models/**'],
+        // The app's page is saved and served as '/', never '/index.html', which Pages
+        // redirects to '/'. When the saved copy is gone the worker fetches the page
+        // again, and browsers refuse a redirected answer when opening an address.
+        modifyURLPrefix: { 'index.html': '/' },
+        navigateFallback: '/',
         navigateFallbackDenylist: [/^\/api\//, /^\/vendor\//, /^\/models\//],
         skipWaiting: true,
         clientsClaim: true,
