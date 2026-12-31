@@ -21,6 +21,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); version
 - After a failed download, both on-device enhancers kept failing until the page was reloaded. The next try now downloads again.
 - "Fast" and "Better quality" enhance failed under `npm run dev`, because Vite's dev server starts `?worker` imports as module workers and OpenCV needs a classic one. The built site was not affected.
 - Opening or reloading a card's own address showed a browser error page when the browser had lost the app's saved files. The page is now fetched from the site again.
+- Photos could not be added in Safari's private windows, and nothing said so. They now add; like anything in a private window, they are gone after it closes.
+- A photo that cannot be added, because the browser's storage is full or it cannot open the file, now gets a message under the import box instead of nothing.
 
 ## [0.2.0] — 2026-04-22
 

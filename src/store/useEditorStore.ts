@@ -9,9 +9,15 @@ import {
   delUnsavedBlobs,
   delBlob,
   pageBlobKeys,
+  PhotoNotStoredError,
 } from '../lib/db';
 import { blobUrl, processImageFile, uid } from '../lib/imageUtils';
 import type { EnhanceResult } from '../lib/enhance/types';
+
+export interface AddFilesResult {
+  notStored: number;
+  notOpened: number;
+}
 
 interface EditorState {
   cardId: string | null;
@@ -23,7 +29,7 @@ interface EditorState {
   dirty: boolean;
   initNew: () => void;
   hydrate: (cardId: string) => Promise<boolean>;
-  addFiles: (files: File[]) => Promise<string[]>;
+  addFiles: (files: File[]) => Promise<AddFilesResult>;
   removePage: (id: string) => void;
   reorder: (newOrder: string[]) => void;
   updateMetadata: (patch: Partial<CardMetadata>) => void;
@@ -82,7 +88,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   addFiles: async (files: File[]) => {
     const slotsLeft = get().canAdd();
     const toAdd = files.slice(0, Math.max(0, slotsLeft));
-    const newIds: string[] = [];
+    const result: AddFilesResult = { notStored: 0, notOpened: 0 };
     for (const file of toAdd) {
       try {
         const processed = await processImageFile(file);
@@ -103,12 +109,13 @@ export const useEditorStore = create<EditorState>((set, get) => ({
           pageUrls: { ...s.pageUrls, [id]: url },
           dirty: true,
         }));
-        newIds.push(id);
       } catch (err) {
         console.error('Failed to add image', err);
+        if (err instanceof PhotoNotStoredError) result.notStored += 1;
+        else result.notOpened += 1;
       }
     }
-    return newIds;
+    return result;
   },
 
   removePage: (id: string) => {
