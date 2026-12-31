@@ -41,7 +41,7 @@ export interface EnhanceBackend {
 
 export const ENHANCE_BACKENDS: { id: EnhanceBackendId; label: string; hint: string }[] = [
   { id: 'classical', label: 'Fast (classical CV)', hint: 'Instant, offline, works best on clean photos.' },
-  { id: 'onnx', label: 'Better quality (on-device ML)', hint: 'Uses a small ML model, ~45 MB first-time download. Still 100% on device.' },
+  { id: 'onnx', label: 'Better quality (on-device ML)', hint: 'Finds the card on a busy or patterned background. ~45 MB first-time download. Still 100% on device.' },
   { id: 'llm-gemini', label: 'AI enhance — Gemini (BYOK)', hint: 'Best on messy photos. Uses your Gemini API key (~$0.04/page). May redraw small details.' },
   { id: 'llm-openai', label: 'AI enhance — OpenAI (BYOK)', hint: 'Best on messy photos. Uses your OpenAI API key (~$0.04–0.17/page). May redraw small details.' },
 ];
