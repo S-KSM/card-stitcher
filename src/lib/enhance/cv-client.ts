@@ -1,9 +1,4 @@
 // Main-thread client for cv-worker.ts. Singleton worker, promise-based API.
-// Using Vite's `?worker` suffix routes through the worker plugin, which
-// bundles the worker to IIFE in both dev and prod (matches `worker.format`
-// in vite.config.ts). Without this, dev served the raw TS with a trailing
-// `export {}` that a classic worker can't parse.
-import CvWorker from './cv-worker.ts?worker';
 import type { Point, Quad } from './types';
 
 interface DetectResult {
@@ -30,7 +25,9 @@ const pending = new Map<number, Pending>();
 function getWorker(): Worker {
   if (!worker) {
     console.log('[cv-client] spawning worker');
-    worker = new CvWorker();
+    // Not `?worker`: the dev server always starts those as module workers, where
+    // importScripts throws. This form is a classic worker in dev and in the build.
+    worker = new Worker(new URL('./cv-worker.ts', import.meta.url));
     worker.addEventListener('message', (e: MessageEvent) => {
       console.log('[cv-client] msg from worker', e.data);
       const { id, ok, result, error } = e.data as {

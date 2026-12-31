@@ -1,6 +1,12 @@
 /// <reference lib="webworker" />
 // Classic Web Worker — loads OpenCV.js via importScripts from /vendor/.
 // The module-worker + dynamic import approach hung during opencv init.
+//
+// The dev server runs this file unbundled, as a plain script, so:
+// - it takes no import or export, `export {}` included: either is a syntax error there
+//   (tsconfig's moduleDetection is what still makes it a module to TypeScript);
+// - its top-level functions are globals there, so none may be called `cv`, which
+//   opencv.js assigns.
 
 declare const self: DedicatedWorkerGlobalScope & { cv?: CVNamespace; Module?: unknown };
 
@@ -136,7 +142,7 @@ async function ensureCV(): Promise<void> {
   await cvInitPromise;
 }
 
-function cv(): CVNamespace {
+function loadedCv(): CVNamespace {
   if (!cvRef) throw new Error('cv not loaded — call ensureCV first');
   return cvRef;
 }
@@ -188,7 +194,7 @@ async function detectQuadFromImageData(src: ImageData): Promise<{
   frameSize: { width: number; height: number };
 }> {
   await ensureCV();
-  const cvNs = cv();
+  const cvNs = loadedCv();
   console.log('[cv-worker] detect: back from ensureCV');
   const scale = Math.min(1, DETECT_LONG_EDGE / Math.max(src.width, src.height));
   const dw = Math.max(1, Math.round(src.width * scale));
@@ -276,7 +282,7 @@ async function warpImageData(
   opts: WarpOptions,
 ): Promise<{ bitmap: ImageBitmap; width: number; height: number }> {
   await ensureCV();
-  const cvNs = cv();
+  const cvNs = loadedCv();
   const srcMat = cvNs.matFromImageData(src);
   const dst = new cvNs.Mat();
   const srcTri = cvNs.matFromArray(4, 1, cvNs.CV_32FC2, [
@@ -361,5 +367,3 @@ self.addEventListener('message', async (e: MessageEvent<Req>) => {
     self.postMessage({ id: msg.id, ok: false, error: message });
   }
 });
-
-export {};
