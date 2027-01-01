@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, Eye, Share2, Sparkles, Settings as SettingsIcon } from 'lucide-react';
-import { useEditorStore } from '../store/useEditorStore';
+import { useEditorStore, type AddFilesResult } from '../store/useEditorStore';
 import { useCardStore } from '../store/useCardStore';
 import { DropZone } from '../components/import/DropZone';
 import { ThumbStrip } from '../components/arrange/ThumbStrip';
@@ -25,6 +25,7 @@ export default function EditorPage() {
   const [saving, setSaving] = useState(false);
   const [autofilling, setAutofilling] = useState(false);
   const [autofillError, setAutofillError] = useState<string | null>(null);
+  const [addResult, setAddResult] = useState<AddFilesResult | null>(null);
   const [enhancingPageId, setEnhancingPageId] = useState<string | null>(null);
 
   useEffect(() => {
@@ -39,6 +40,11 @@ export default function EditorPage() {
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cardId]);
+
+  const addPhotos = async (files: File[]) => {
+    setAddResult(null);
+    setAddResult(await editor.addFiles(files));
+  };
 
   const saveAndView = async () => {
     if (editor.pageOrder.length === 0) return;
@@ -132,10 +138,11 @@ export default function EditorPage() {
         <section>
           <SectionTitle step={1} title="Import pages" />
           <DropZone
-            onFiles={(files) => editor.addFiles(files)}
+            onFiles={addPhotos}
             slotsLeft={slotsLeft}
             compact={hasPages}
           />
+          {addResult && <NotAddedMessage {...addResult} />}
         </section>
 
         {hasPages && (
@@ -215,6 +222,28 @@ export default function EditorPage() {
           pageId={enhancingPageId}
           onClose={() => setEnhancingPageId(null)}
         />
+      )}
+    </div>
+  );
+}
+
+function NotAddedMessage({ notStored, notOpened }: AddFilesResult) {
+  if (notStored + notOpened === 0) return null;
+  const photos = (n: number) => `${n} photo${n === 1 ? ' was' : 's were'} not added`;
+  const them = (n: number) => (n === 1 ? 'it' : 'them');
+  return (
+    <div role="alert" className="mt-3 space-y-1 text-[13px] text-red-600">
+      {notStored > 0 && (
+        <p>
+          {photos(notStored)}: this browser couldn't store {them(notStored)}. Its
+          storage may be full.
+        </p>
+      )}
+      {notOpened > 0 && (
+        <p>
+          {photos(notOpened)}: this browser couldn't open {them(notOpened)}. Try JPG
+          or PNG.
+        </p>
       )}
     </div>
   );

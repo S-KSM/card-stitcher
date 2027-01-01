@@ -52,14 +52,40 @@ export async function listCards(): Promise<Card[]> {
     .sort((a, b) => b.updatedAt - a.updatedAt);
 }
 
+// Safari's engine refuses to store Blobs in a private window but takes their
+// bytes, so a picture refused as a Blob is stored as this instead.
+interface BlobBytes {
+  bytes: ArrayBuffer;
+  type: string;
+}
+
+export class PhotoNotStoredError extends Error {
+  constructor(cause: unknown) {
+    super("This browser couldn't store the photo. Its storage may be full.", { cause });
+    this.name = 'PhotoNotStoredError';
+  }
+}
+
 export async function putBlob(key: string, blob: Blob): Promise<void> {
   // A picture written during the start-up sweep has no card yet and would be swept.
   await photoStoreReady;
-  await set(BLOB_PREFIX + key, blob);
+  try {
+    await set(BLOB_PREFIX + key, blob);
+  } catch {
+    const stored: BlobBytes = { bytes: await blob.arrayBuffer(), type: blob.type };
+    try {
+      await set(BLOB_PREFIX + key, stored);
+    } catch (err) {
+      // Wrapped because the browser's own error can be null.
+      throw new PhotoNotStoredError(err);
+    }
+  }
 }
 
 export async function getBlob(key: string): Promise<Blob | undefined> {
-  return (await get<Blob>(BLOB_PREFIX + key)) ?? undefined;
+  const stored = await get<Blob | BlobBytes>(BLOB_PREFIX + key);
+  if (!stored || stored instanceof Blob) return stored ?? undefined;
+  return new Blob([stored.bytes], { type: stored.type });
 }
 
 export async function delBlob(key: string): Promise<void> {
