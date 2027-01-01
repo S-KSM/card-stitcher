@@ -23,6 +23,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); version
 - Opening or reloading a card's own address showed a browser error page when the browser had lost the app's saved files. The page is now fetched from the site again.
 - Photos could not be added in Safari's private windows, and nothing said so. They now add; like anything in a private window, they are gone after it closes.
 - A photo that cannot be added, because the browser's storage is full or it cannot open the file, now gets a message under the import box instead of nothing.
+- The app was a blank page in a browser set to block this site's data. It now says that it needs that data and how to allow it.
 
 ## [0.2.0] — 2026-04-22
 
