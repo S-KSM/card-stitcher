@@ -126,6 +126,16 @@ const photoStoreReady: Promise<void> = openPhotoStore().catch((err) => {
   console.error('Could not clear unused photos', err);
 });
 
+// A browser told to block a site's data refuses IndexedDB and localStorage together.
+// Only localStorage says so at once: reading the property throws.
+export function siteDataBlocked(): boolean {
+  try {
+    return !window.localStorage;
+  } catch {
+    return true;
+  }
+}
+
 export async function requestPersistence(): Promise<boolean> {
   if (navigator.storage?.persist) {
     try {
